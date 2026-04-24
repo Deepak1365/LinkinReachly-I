@@ -54,14 +54,36 @@ export function parseAllowedRendererDevUrl(url: string | undefined): string | nu
   return parsed.toString()
 }
 
-const FIREBASE_AUTH_ORIGINS = [
+const FIREBASE_AUTH_ORIGINS = new Set([
   'https://accounts.google.com',
   'https://www.googleapis.com',
-]
+])
 
-function isFirebaseAuthOrigin(origin: string): boolean {
-  return FIREBASE_AUTH_ORIGINS.some((ao) => origin.startsWith(ao)) ||
-    /^https:\/\/[a-z0-9-]+\.firebaseapp\.com$/.test(origin)
+const FIREBASE_APP_HOSTNAME_RE = /^[a-z0-9-]+\.firebaseapp\.com$/
+
+/**
+ * Returns true only when `origin` is exactly one of the trusted Firebase auth
+ * origins, or a host directly under firebaseapp.com.
+ *
+ * Previously this used `origin.startsWith(...)`, which incorrectly matched
+ * lookalike domains such as `https://accounts.google.com.evil.test` because
+ * that string literally starts with `https://accounts.google.com`. Parsing
+ * the origin and comparing the normalized `URL.origin` / `URL.hostname`
+ * removes that ambiguity.
+ */
+export function isFirebaseAuthOrigin(origin: string): boolean {
+  if (!origin) return false
+  let parsed: URL
+  try {
+    parsed = new URL(origin)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'https:') return false
+  // URL.origin is normalized (no trailing slash, lowercase host, default port stripped),
+  // so an exact-set lookup here is safe.
+  if (FIREBASE_AUTH_ORIGINS.has(parsed.origin)) return true
+  return FIREBASE_APP_HOSTNAME_RE.test(parsed.hostname.toLowerCase())
 }
 
 export function hardenSession(targetSession: Session): void {
